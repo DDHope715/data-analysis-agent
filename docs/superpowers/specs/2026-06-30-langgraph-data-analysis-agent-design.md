@@ -27,6 +27,7 @@ data-analysis-agent/
 ├── .env.example                # 环境变量模板
 ├── app/
 │   ├── __init__.py
+│   ├── config.py               # 从 .env 读取所有配置常量，统一出口
 │   ├── server.py               # Flask 入口，SSE 接口
 │   ├── graph/
 │   │   ├── __init__.py
@@ -290,12 +291,38 @@ UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 
 ## 10. 环境变量
 
+通过 `.env` 文件管理 LLM 相关常量，`.env.sample` 作为模板提交到版本库，`.env` 写入 `.gitignore` 不提交。
+
+**`.env.sample`（提交到 git）：**
+
 ```env
-DASHSCOPE_API_KEY=sk-xxx
+# DashScope API 配置
+DASHSCOPE_API_KEY=sk-your-api-key-here
 DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 MODEL_NAME=qwen-max
+
+# LLM 调用参数
+LLM_TEMPERATURE=0.0
+LLM_MAX_TOKENS=4096
+
+# Flask 配置
 FLASK_DEBUG=true
+FLASK_PORT=5000
 ```
+
+**`.env`（本地填写真实值，不提交）：**
+
+```env
+DASHSCOPE_API_KEY=sk-xxxxxxxxxxxxxx
+DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+MODEL_NAME=qwen-max
+LLM_TEMPERATURE=0.0
+LLM_MAX_TOKENS=4096
+FLASK_DEBUG=true
+FLASK_PORT=5000
+```
+
+代码中通过 `python-dotenv` 加载，LLM 常量统一在 `app/config.py` 中读取，其他模块从 `config` 导入，不直接调用 `os.getenv`。
 
 ---
 
