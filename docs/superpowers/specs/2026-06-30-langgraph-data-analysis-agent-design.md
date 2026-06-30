@@ -1,7 +1,7 @@
 # LangGraph 数据分析 Agent 设计文档
 
-**日期：** 2026-05-30  
-**技术栈：** Python 3.12 · uv · Flask · LangGraph · Qwen Max (DashScope)  
+**日期：** 2026-06-30  
+**技术栈：** Python 3.12 · uv · Flask · LangGraph · Qwen Max (DashScope) · Loguru · Docker Compose  
 **项目性质：** 练习项目，学习 LangGraph StateGraph + Function Calling 调度
 
 ---
@@ -24,10 +24,16 @@
 ```
 data-analysis-agent/
 ├── pyproject.toml              # uv 管理的依赖
-├── .env.example                # 环境变量模板
+├── uv.toml                     # 阿里云镜像配置
+├── .env.sample                 # 环境变量模板（提交到 git）
+├── .env                        # 本地真实值（gitignore）
+├── .gitignore
+├── docker-compose.yml          # 开发环境容器编排
+├── Dockerfile                  # 应用镜像构建
 ├── app/
 │   ├── __init__.py
 │   ├── config.py               # 从 .env 读取所有配置常量，统一出口
+│   ├── logger.py               # Loguru 日志初始化，console + 文件双输出
 │   ├── server.py               # Flask 入口，SSE 接口
 │   ├── graph/
 │   │   ├── __init__.py
@@ -37,8 +43,14 @@ data-analysis-agent/
 │   │   └── builder.py          # StateGraph 构建与编译
 │   └── templates/
 │       └── index.html          # Web UI，EventSource 消费 SSE
-└── data/
-    └── sample.py               # 生成示例数据集的工具函数
+├── data/
+│   └── sample.py               # 生成示例数据集的工具函数
+├── logs/                       # 运行时日志目录（gitignore）
+└── tests/
+    ├── __init__.py
+    ├── test_tools.py           # 三个 Tool 的单元测试
+    ├── test_graph.py           # LangGraph 节点与条件边测试（mock LLM）
+    └── test_api.py             # Flask SSE 接口集成测试
 ```
 
 
@@ -263,6 +275,13 @@ dependencies = [
     "pandas>=2.1",
     "scikit-learn>=1.4",
     "python-dotenv>=1.0",
+    "loguru>=0.7",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-mock>=3.0",
 ]
 ```
 
@@ -328,10 +347,168 @@ FLASK_PORT=5000
 
 
 
-## 11. 不在范围内
+## 11. 日志（Loguru）
+
+使用 `loguru` 统一管理日志，在 `app/logger.py` 中初始化，同时输出到控制台和文件。
+
+### 11.1 配置
+
+```python
+# app/logger.py
+from loguru import logger
+import sys
+
+def setup_logger():
+    logger.remove()  # 移除默认 handler
+
+    # 控制台：彩色输出，INFO 级别
+    logger.add(sys.stdout, level="INFO",
+               format="<green>{time:HH:mm:ss}</green> | <level>{level:<8}</level> | "
+                      "<cyan>{name}</cyan>:<cyan>{function}</cyan> - <level>{message}</level>",
+               colorize=True)
+
+    # 文件：DEBUG 级别，按天轮转，保留 7 天
+    logger.add("logs/app_{time:YYYY-MM-DD}.log",
+               level="DEBUG",
+               rotation="00:00",
+               retention="7 days",
+               encoding="utf-8",
+               format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level:<8} | {name}:{function}:{line} - {message}")
+```
+
+### 11.2 记录内容
+
+| 位置 | 级别 | 内容 |
+|---|---|---|
+| `agent_node` 进入 | DEBUG | 当前 messages 数量，最新消息摘要 |
+| LLM 返回 tool_calls | INFO | 调用的 Tool 名称及参数 |
+| `tool_node` 执行完成 | INFO | Tool 名称、耗时、输出摘要（前 200 字符） |
+| `tool_node` 执行失败 | ERROR | Tool 名称、异常类型、完整堆栈 |
+| `fallback_node` 触发 | WARNING | 错误信息摘要 |
+| SSE 事件推送 | DEBUG | 事件类型和内容 |
+| Flask 请求到达 | INFO | 请求参数（dataset、threshold） |
+
+---
+
+## 12. Docker Compose
+
+### 12.1 服务结构
+
+仅含单一 `app` 服务，开发时挂载源码目录实现热重载。
+
+```yaml
+# docker-compose.yml
+services:
+  app:
+    build: .
+    ports:
+      - "5000:5000"
+    volumes:
+      - .:/workspace          # 源码热重载
+      - ./logs:/workspace/logs  # 日志持久化到宿主机
+    env_file:
+      - .env
+    environment:
+      - FLASK_DEBUG=true
+```
+
+### 12.2 Dockerfile
+
+```dockerfile
+FROM python:3.12-slim
+
+WORKDIR /workspace
+
+# 安装 uv
+RUN pip install uv -i https://mirrors.aliyun.com/pypi/simple/
+
+COPY pyproject.toml uv.toml ./
+RUN uv sync --no-dev
+
+COPY . .
+
+EXPOSE 5000
+CMD ["uv", "run", "python", "-m", "app.server"]
+```
+
+### 12.3 常用命令
+
+```bash
+# 启动开发环境
+docker compose up
+
+# 重新构建镜像
+docker compose up --build
+
+# 查看日志
+docker compose logs -f app
+```
+
+---
+
+## 13. 测试
+
+使用 `pytest` 作为测试框架，分三层：
+
+### 13.1 单元测试 — `tests/test_tools.py`
+
+直接调用 Tool 函数，不依赖 LLM，验证数据处理逻辑的正确性。
+
+| 测试用例 | 验证内容 |
+|---|---|
+| `test_clean_data_iris_mean` | iris 数据集 mean 策略，返回合法 JSON，无缺失值 |
+| `test_clean_data_iris_drop` | drop 策略，行数减少，返回合法 JSON |
+| `test_clean_data_timeseries` | timeseries 数据集加载正常 |
+| `test_clean_data_invalid_dataset` | 非法数据集名称抛出 ValueError |
+| `test_extract_features_valid` | 输入合法 JSON，返回含均值/标准差/相关系数的 JSON |
+| `test_extract_features_invalid_json` | 输入非法 JSON 抛出异常 |
+| `test_detect_anomalies_finds_injected` | timeseries 注入噪声可被检出 |
+| `test_detect_anomalies_threshold` | threshold 越小检出异常越多 |
+
+### 13.2 图结构测试 — `tests/test_graph.py`
+
+使用 `unittest.mock` 模拟 LLM 响应，测试 LangGraph 节点与条件分支逻辑，不消耗真实 API。
+
+| 测试用例 | 验证内容 |
+|---|---|
+| `test_should_continue_with_tool_calls` | `should_continue` 返回 `"tool_node"` |
+| `test_should_continue_no_tool_calls` | `should_continue` 返回 `END` |
+| `test_handle_tool_result_success` | `tool_error` 为 None 时返回 `"agent_node"` |
+| `test_handle_tool_result_error` | `tool_error` 有值时返回 `"fallback_node"` |
+| `test_fallback_node_clears_error` | fallback_node 执行后 `tool_error` 被清空 |
+| `test_graph_full_flow_mock_llm` | mock LLM 依次调用三个 Tool，最终到达 END |
+
+### 13.3 接口测试 — `tests/test_api.py`
+
+使用 Flask 的 `test_client`，mock LangGraph graph，验证 HTTP 接口行为。
+
+| 测试用例 | 验证内容 |
+|---|---|
+| `test_index_returns_html` | GET `/` 返回 200 及 HTML 内容 |
+| `test_analyze_missing_dataset` | 缺少 dataset 参数返回 400 |
+| `test_analyze_invalid_threshold` | threshold 非数字返回 400 |
+| `test_analyze_sse_stream` | POST `/analyze` 返回 `text/event-stream`，包含 `done` 事件 |
+| `test_analyze_sse_error_event` | graph 抛出异常时 SSE 流包含 `error` 事件 |
+
+### 13.4 测试依赖
+
+```toml
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-mock>=3.0",
+]
+```
+
+运行：`uv run pytest tests/ -v`
+
+---
+
+## 15. 不在范围内
 
 - 用户认证 / 权限管理
 - 数据持久化（每次请求独立的内存状态）
 - 生产级部署配置（Gunicorn、Nginx 等）
 - 多用户并发（单进程 Flask dev server 用于练习）
+- 集成测试中真实调用 LLM API（避免测试产生费用）
 
