@@ -1,6 +1,6 @@
 # LangGraph 数据分析 Agent 设计文档
 
-**日期：** 2026-06-30  
+**日期：** 2026-05-30  
 **技术栈：** Python 3.12 · uv · Flask · LangGraph · Qwen Max (DashScope)  
 **项目性质：** 练习项目，学习 LangGraph StateGraph + Function Calling 调度
 
@@ -40,6 +40,8 @@ data-analysis-agent/
     └── sample.py               # 生成示例数据集的工具函数
 ```
 
+
+
 ### 2.2 数据流
 
 ```
@@ -70,15 +72,23 @@ SSE 事件流 → Browser 实时展示每步进度
 
 ---
 
+
+
 ## 3. LangGraph 图结构
+
+
 
 ### 3.1 节点定义
 
-| 节点 | 职责 |
-|---|---|
-| `agent_node` | 调用 LLM，生成 AIMessage（含 tool_calls 或纯文本） |
-| `tool_node` | `ToolNode(tools)` 预置实现，执行 tool_calls 中的函数，捕获异常写入 state |
-| `fallback_node` | 读取 tool_error，生成错误 AIMessage，路由到 END |
+
+| 节点              | 职责                                                     |
+| --------------- | ------------------------------------------------------ |
+| `agent_node`    | 调用 LLM，生成 AIMessage（含 tool_calls 或纯文本）                 |
+| `tool_node`     | `ToolNode(tools)` 预置实现，执行 tool_calls 中的函数，捕获异常写入 state |
+| `fallback_node` | 读取 tool_error，生成错误 AIMessage，路由到 END                   |
+
+
+
 
 ### 3.2 边与条件分支
 
@@ -111,6 +121,8 @@ graph.add_edge("fallback_node", END)
 
 ---
 
+
+
 ## 4. GraphState
 
 ```python
@@ -126,7 +138,11 @@ class GraphState(TypedDict):
 
 ---
 
+
+
 ## 5. 三个 Tool
+
+
 
 ### 5.1 `clean_data`
 
@@ -136,12 +152,16 @@ class GraphState(TypedDict):
   - `strategy`：缺失值处理策略，`"mean"`（均值填充）或 `"drop"`（删除行）
 - **输出：** JSON 字符串，包含行数、列数、各列统计摘要、缺失值处理报告
 
+
+
 ### 5.2 `extract_features`
 
 - **描述：** 对清洗后的数据计算统计特征
 - **签名：** `extract_features(data_json: str) -> str`
   - `data_json`：`clean_data` 返回的 JSON 字符串
 - **输出：** JSON 字符串，包含各数值列的均值、标准差、最小值、最大值、相关系数矩阵
+
+
 
 ### 5.3 `detect_anomalies`
 
@@ -155,16 +175,24 @@ class GraphState(TypedDict):
 
 ---
 
+
+
 ## 6. 示例数据集
 
-| 名称 | 来源 | 说明 |
-|---|---|---|
-| `iris` | sklearn `load_iris()` | 150 行 × 4 特征，注入约 5 个缺失值用于演示清洗 |
-| `timeseries` | numpy 随机生成 | 200 行时序数据，含 5% 注入的随机噪声异常点 |
+
+| 名称           | 来源                    | 说明                            |
+| ------------ | --------------------- | ----------------------------- |
+| `iris`       | sklearn `load_iris()` | 150 行 × 4 特征，注入约 5 个缺失值用于演示清洗 |
+| `timeseries` | numpy 随机生成            | 200 行时序数据，含 5% 注入的随机噪声异常点     |
+
 
 ---
 
+
+
 ## 7. Flask 接口层
+
+
 
 ### 7.1 接口定义
 
@@ -173,6 +201,8 @@ GET  /                     → 返回 index.html Web UI
 POST /analyze              → 启动分析链路，返回 SSE 事件流
      Body: { "dataset": "iris", "threshold": 2.5 }
 ```
+
+
 
 ### 7.2 SSE 事件格式
 
@@ -187,6 +217,8 @@ data: {"type": "error",  "content": "工具调用失败：..."}   # fallback 触
 data: {"type": "done"}
 ```
 
+
+
 ### 7.3 前端行为
 
 - 页面提供数据集选择（iris / timeseries）和阈值输入框
@@ -198,17 +230,23 @@ data: {"type": "done"}
 
 ---
 
+
+
 ## 8. 错误处理
 
-| 场景 | 处理方式 |
-|---|---|
-| Tool 函数内部抛出异常 | `ToolNode` 捕获，写入 `state["tool_error"]`，条件边路由到 `fallback_node` |
-| LLM API 超时 / 网络错误 | `agent_node` 捕获，写入 `tool_error`，路由到 `fallback_node` |
-| LLM 返回非合法 tool_call | `agent_node` 作为普通 AIMessage 处理，自然进入 END |
-| 前端参数缺失或非法 | Flask 校验层返回 400 JSON 错误，不进入 graph |
-| ReAct 循环超限 | `recursion_limit=10` 触发异常，Flask 层捕获，推送 SSE error 事件 |
+
+| 场景                  | 处理方式                                                          |
+| ------------------- | ------------------------------------------------------------- |
+| Tool 函数内部抛出异常       | `ToolNode` 捕获，写入 `state["tool_error"]`，条件边路由到 `fallback_node` |
+| LLM API 超时 / 网络错误   | `agent_node` 捕获，写入 `tool_error`，路由到 `fallback_node`           |
+| LLM 返回非合法 tool_call | `agent_node` 作为普通 AIMessage 处理，自然进入 END                       |
+| 前端参数缺失或非法           | Flask 校验层返回 400 JSON 错误，不进入 graph                             |
+| ReAct 循环超限          | `recursion_limit=10` 触发异常，Flask 层捕获，推送 SSE error 事件           |
+
 
 ---
+
+
 
 ## 9. 依赖
 
@@ -227,7 +265,28 @@ dependencies = [
 ]
 ```
 
+### uv 阿里云镜像配置
+
+在项目根目录创建 `uv.toml`，将阿里云镜像设为默认 PyPI 源：
+
+```toml
+# uv.toml
+[[index]]
+url = "https://mirrors.aliyun.com/pypi/simple/"
+default = true
+```
+
+也可通过环境变量全局生效（无需 `uv.toml`）：
+
+```env
+UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+```
+
+推荐使用 `uv.toml` 方式，与项目绑定，团队成员 clone 后开箱即用。
+
 ---
+
+
 
 ## 10. 环境变量
 
@@ -240,9 +299,12 @@ FLASK_DEBUG=true
 
 ---
 
+
+
 ## 11. 不在范围内
 
 - 用户认证 / 权限管理
 - 数据持久化（每次请求独立的内存状态）
 - 生产级部署配置（Gunicorn、Nginx 等）
 - 多用户并发（单进程 Flask dev server 用于练习）
+
