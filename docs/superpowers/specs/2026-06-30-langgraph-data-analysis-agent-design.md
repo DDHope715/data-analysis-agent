@@ -145,7 +145,7 @@ class GraphState(TypedDict):
 
 ### 5.3 `detect_anomalies`
 
-- **描述：** 基于 ±N 倍标准差统计方法检测异常点
+- **描述：** 基于 ±N 倍标准差统计方法检测数值列中的异常点
 - **签名：** `detect_anomalies(features_json: str, threshold: float) -> str`
   - `features_json`：`extract_features` 返回的 JSON 字符串
   - `threshold`：标准差倍数阈值（默认 2.5）
