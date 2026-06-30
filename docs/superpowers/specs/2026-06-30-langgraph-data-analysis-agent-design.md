@@ -1,6 +1,6 @@
 # LangGraph 数据分析 Agent 设计文档
 
-**日期：** 2026-06-30  
+**更新日期：** 2026-06-30  
 **技术栈：** Python 3.12 · uv · Flask · LangGraph · Qwen Max (DashScope) · Loguru · Docker Compose  
 **项目性质：** 练习项目，学习 LangGraph StateGraph + Function Calling 调度
 
@@ -289,6 +289,8 @@ dev = [
 ]
 ```
 
+
+
 ### uv 阿里云镜像配置
 
 在项目根目录创建 `uv.toml`，将阿里云镜像设为默认 PyPI 源：
@@ -316,7 +318,7 @@ UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 
 通过 `.env` 文件管理 LLM 相关常量，`.env.sample` 作为模板提交到版本库，`.env` 写入 `.gitignore` 不提交。
 
-**`.env.sample`（提交到 git）：**
+`.env.sample`**（提交到 git）：**
 
 ```env
 # DashScope API 配置
@@ -333,7 +335,7 @@ FLASK_DEBUG=true
 FLASK_PORT=5000
 ```
 
-**`.env`（本地填写真实值，不提交）：**
+`.env`**（本地填写真实值，不提交）：**
 
 ```env
 DASHSCOPE_API_KEY=sk-xxxxxxxxxxxxxx
@@ -380,21 +382,29 @@ def setup_logger():
                format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level:<8} | {name}:{function}:{line} - {message}")
 ```
 
+
+
 ### 11.2 记录内容
 
-| 位置 | 级别 | 内容 |
-|---|---|---|
-| `agent_node` 进入 | DEBUG | 当前 messages 数量，最新消息摘要 |
-| LLM 返回 tool_calls | INFO | 调用的 Tool 名称及参数 |
-| `tool_node` 执行完成 | INFO | Tool 名称、耗时、输出摘要（前 200 字符） |
-| `tool_node` 执行失败 | ERROR | Tool 名称、异常类型、完整堆栈 |
-| `fallback_node` 触发 | WARNING | 错误信息摘要 |
-| SSE 事件推送 | DEBUG | 事件类型和内容 |
-| Flask 请求到达 | INFO | 请求参数（dataset、threshold） |
+
+| 位置                 | 级别      | 内容                        |
+| ------------------ | ------- | ------------------------- |
+| `agent_node` 进入    | DEBUG   | 当前 messages 数量，最新消息摘要     |
+| LLM 返回 tool_calls  | INFO    | 调用的 Tool 名称及参数            |
+| `tool_node` 执行完成   | INFO    | Tool 名称、耗时、输出摘要（前 200 字符） |
+| `tool_node` 执行失败   | ERROR   | Tool 名称、异常类型、完整堆栈         |
+| `fallback_node` 触发 | WARNING | 错误信息摘要                    |
+| SSE 事件推送           | DEBUG   | 事件类型和内容                   |
+| Flask 请求到达         | INFO    | 请求参数（dataset、threshold）   |
+
 
 ---
 
+
+
 ## 12. Docker Compose
+
+
 
 ### 12.1 服务结构
 
@@ -416,6 +426,8 @@ services:
       - FLASK_DEBUG=true
 ```
 
+
+
 ### 12.2 Dockerfile
 
 ```dockerfile
@@ -435,18 +447,23 @@ EXPOSE 5000
 CMD ["uv", "run", "python", "-m", "app.server"]
 ```
 
+
+
 ### 12.3 部署脚本
 
 提供四个有序的 shell 脚本，放置于项目根目录，统一管理 Docker 生命周期：
 
-| 脚本 | 职责 |
-|---|---|
-| `deploy-1-build.sh` | 构建镜像，检查 `.env` 是否存在 |
-| `deploy-2-start.sh` | 启动容器（后台模式），打印访问地址 |
-| `deploy-3-stop.sh` | 停止并移除容器 |
-| `deploy-4-check.sh` | 检查容器状态、健康、最新日志 |
 
-**`deploy-1-build.sh`**
+| 脚本                  | 职责                  |
+| ------------------- | ------------------- |
+| `deploy-1-build.sh` | 构建镜像，检查 `.env` 是否存在 |
+| `deploy-2-start.sh` | 启动容器（后台模式），打印访问地址   |
+| `deploy-3-stop.sh`  | 停止并移除容器             |
+| `deploy-4-check.sh` | 检查容器状态、健康、最新日志      |
+
+
+`deploy-1-build.sh`
+
 ```bash
 #!/usr/bin/env bash
 set -e
@@ -456,7 +473,8 @@ docker compose build --no-cache
 echo "[BUILD] 完成"
 ```
 
-**`deploy-2-start.sh`**
+`deploy-2-start.sh`
+
 ```bash
 #!/usr/bin/env bash
 set -e
@@ -466,7 +484,8 @@ echo "[START] 服务已启动：http://localhost:5000"
 docker compose ps
 ```
 
-**`deploy-3-stop.sh`**
+`deploy-3-stop.sh`
+
 ```bash
 #!/usr/bin/env bash
 set -e
@@ -475,7 +494,8 @@ docker compose down
 echo "[STOP] 完成"
 ```
 
-**`deploy-4-check.sh`**
+`deploy-4-check.sh`
+
 ```bash
 #!/usr/bin/env bash
 echo "=== 容器状态 ==="
@@ -492,6 +512,8 @@ ls -lh logs/ 2>/dev/null || echo "logs/ 目录不存在或为空"
 
 ---
 
+
+
 ## 13. 测试
 
 使用 `pytest` 作为测试框架，分三层：
@@ -500,41 +522,53 @@ ls -lh logs/ 2>/dev/null || echo "logs/ 目录不存在或为空"
 
 直接调用 Tool 函数，不依赖 LLM，验证数据处理逻辑的正确性。
 
-| 测试用例 | 验证内容 |
-|---|---|
-| `test_clean_data_iris_mean` | iris 数据集 mean 策略，返回合法 JSON，无缺失值 |
-| `test_clean_data_iris_drop` | drop 策略，行数减少，返回合法 JSON |
-| `test_clean_data_timeseries` | timeseries 数据集加载正常 |
-| `test_clean_data_invalid_dataset` | 非法数据集名称抛出 ValueError |
-| `test_extract_features_valid` | 输入合法 JSON，返回含均值/标准差/相关系数的 JSON |
-| `test_extract_features_invalid_json` | 输入非法 JSON 抛出异常 |
-| `test_detect_anomalies_finds_injected` | timeseries 注入噪声可被检出 |
-| `test_detect_anomalies_threshold` | threshold 越小检出异常越多 |
+
+| 测试用例                                   | 验证内容                            |
+| -------------------------------------- | ------------------------------- |
+| `test_clean_data_iris_mean`            | iris 数据集 mean 策略，返回合法 JSON，无缺失值 |
+| `test_clean_data_iris_drop`            | drop 策略，行数减少，返回合法 JSON          |
+| `test_clean_data_timeseries`           | timeseries 数据集加载正常              |
+| `test_clean_data_invalid_dataset`      | 非法数据集名称抛出 ValueError            |
+| `test_extract_features_valid`          | 输入合法 JSON，返回含均值/标准差/相关系数的 JSON  |
+| `test_extract_features_invalid_json`   | 输入非法 JSON 抛出异常                  |
+| `test_detect_anomalies_finds_injected` | timeseries 注入噪声可被检出             |
+| `test_detect_anomalies_threshold`      | threshold 越小检出异常越多              |
+
+
+
 
 ### 13.2 图结构测试 — `tests/test_graph.py`
 
 使用 `unittest.mock` 模拟 LLM 响应，测试 LangGraph 节点与条件分支逻辑，不消耗真实 API。
 
-| 测试用例 | 验证内容 |
-|---|---|
-| `test_should_continue_with_tool_calls` | `should_continue` 返回 `"tool_node"` |
-| `test_should_continue_no_tool_calls` | `should_continue` 返回 `END` |
-| `test_handle_tool_result_success` | `tool_error` 为 None 时返回 `"agent_node"` |
-| `test_handle_tool_result_error` | `tool_error` 有值时返回 `"fallback_node"` |
-| `test_fallback_node_clears_error` | fallback_node 执行后 `tool_error` 被清空 |
-| `test_graph_full_flow_mock_llm` | mock LLM 依次调用三个 Tool，最终到达 END |
+
+| 测试用例                                   | 验证内容                                   |
+| -------------------------------------- | -------------------------------------- |
+| `test_should_continue_with_tool_calls` | `should_continue` 返回 `"tool_node"`     |
+| `test_should_continue_no_tool_calls`   | `should_continue` 返回 `END`             |
+| `test_handle_tool_result_success`      | `tool_error` 为 None 时返回 `"agent_node"` |
+| `test_handle_tool_result_error`        | `tool_error` 有值时返回 `"fallback_node"`   |
+| `test_fallback_node_clears_error`      | fallback_node 执行后 `tool_error` 被清空     |
+| `test_graph_full_flow_mock_llm`        | mock LLM 依次调用三个 Tool，最终到达 END          |
+
+
+
 
 ### 13.3 接口测试 — `tests/test_api.py`
 
 使用 Flask 的 `test_client`，mock LangGraph graph，验证 HTTP 接口行为。
 
-| 测试用例 | 验证内容 |
-|---|---|
-| `test_index_returns_html` | GET `/` 返回 200 及 HTML 内容 |
-| `test_analyze_missing_dataset` | 缺少 dataset 参数返回 400 |
-| `test_analyze_invalid_threshold` | threshold 非数字返回 400 |
-| `test_analyze_sse_stream` | POST `/analyze` 返回 `text/event-stream`，包含 `done` 事件 |
-| `test_analyze_sse_error_event` | graph 抛出异常时 SSE 流包含 `error` 事件 |
+
+| 测试用例                             | 验证内容                                                |
+| -------------------------------- | --------------------------------------------------- |
+| `test_index_returns_html`        | GET `/` 返回 200 及 HTML 内容                            |
+| `test_analyze_missing_dataset`   | 缺少 dataset 参数返回 400                                 |
+| `test_analyze_invalid_threshold` | threshold 非数字返回 400                                 |
+| `test_analyze_sse_stream`        | POST `/analyze` 返回 `text/event-stream`，包含 `done` 事件 |
+| `test_analyze_sse_error_event`   | graph 抛出异常时 SSE 流包含 `error` 事件                      |
+
+
+
 
 ### 13.4 测试依赖
 
@@ -549,6 +583,8 @@ dev = [
 运行：`uv run pytest tests/ -v`
 
 ---
+
+
 
 ## 15. 不在范围内
 
