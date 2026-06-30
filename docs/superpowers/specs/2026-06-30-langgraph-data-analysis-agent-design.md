@@ -30,6 +30,10 @@ data-analysis-agent/
 ├── .gitignore
 ├── docker-compose.yml          # 开发环境容器编排
 ├── Dockerfile                  # 应用镜像构建
+├── deploy-1-build.sh           # 构建镜像
+├── deploy-2-start.sh           # 启动容器
+├── deploy-3-stop.sh            # 停止容器
+├── deploy-4-check.sh           # 检查状态与日志
 ├── app/
 │   ├── __init__.py
 │   ├── config.py               # 从 .env 读取所有配置常量，统一出口
@@ -431,18 +435,60 @@ EXPOSE 5000
 CMD ["uv", "run", "python", "-m", "app.server"]
 ```
 
-### 12.3 常用命令
+### 12.3 部署脚本
 
+提供四个有序的 shell 脚本，放置于项目根目录，统一管理 Docker 生命周期：
+
+| 脚本 | 职责 |
+|---|---|
+| `deploy-1-build.sh` | 构建镜像，检查 `.env` 是否存在 |
+| `deploy-2-start.sh` | 启动容器（后台模式），打印访问地址 |
+| `deploy-3-stop.sh` | 停止并移除容器 |
+| `deploy-4-check.sh` | 检查容器状态、健康、最新日志 |
+
+**`deploy-1-build.sh`**
 ```bash
-# 启动开发环境
-docker compose up
-
-# 重新构建镜像
-docker compose up --build
-
-# 查看日志
-docker compose logs -f app
+#!/usr/bin/env bash
+set -e
+[ ! -f .env ] && echo "[ERROR] .env 文件不存在，请先复制 .env.sample 并填写" && exit 1
+echo "[BUILD] 构建镜像..."
+docker compose build --no-cache
+echo "[BUILD] 完成"
 ```
+
+**`deploy-2-start.sh`**
+```bash
+#!/usr/bin/env bash
+set -e
+echo "[START] 启动服务..."
+docker compose up -d
+echo "[START] 服务已启动：http://localhost:5000"
+docker compose ps
+```
+
+**`deploy-3-stop.sh`**
+```bash
+#!/usr/bin/env bash
+set -e
+echo "[STOP] 停止并移除容器..."
+docker compose down
+echo "[STOP] 完成"
+```
+
+**`deploy-4-check.sh`**
+```bash
+#!/usr/bin/env bash
+echo "=== 容器状态 ==="
+docker compose ps
+echo ""
+echo "=== 最近 50 行日志 ==="
+docker compose logs --tail=50 app
+echo ""
+echo "=== 日志文件列表 ==="
+ls -lh logs/ 2>/dev/null || echo "logs/ 目录不存在或为空"
+```
+
+所有脚本添加可执行权限：`chmod +x deploy-*.sh`，并提交到 git。
 
 ---
 
